@@ -1,11 +1,29 @@
 'use strict';
 
 // Bump on every deploy so clients pick up the new shell.
-const CACHE = 'jot-v3';
+const CACHE = 'jot-v12';
 
 const SHELL = [
-  './', // not 'index.html': some hosts (Cloudflare Pages) redirect it to './'
-  'app.js',
+  './', // not 'index.html': some hosts redirect it to './'
+  'main.js',
+  'capture.js',
+  'recorder.js',
+  'silence.js',
+  'mic-errors.js',
+  'queue.js',
+  'store.js',
+  'uploader.js',
+  'recent.js',
+  'strip.js',
+  'vocabulary.js',
+  'vocab-screen.js',
+  'v1import.js',
+  'inbox.js',
+  'signin.js',
+  'auth-errors.js',
+  'ui.js',
+  'config.js',
+  'vendor/supabase.js',
   'styles.css',
   'manifest.webmanifest',
   'icons/icon-192.png',
@@ -30,15 +48,23 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Only Jot's own pages get the cached shell when offline. The shell's relative URLs only work in Jot's own
+// directory, so a page in a subdirectory, such as v1's old address app/ (#14), always comes from the network.
+function isAppPage(url) {
+  const path = new URL(url).pathname;
+  const scope = new URL(self.registration.scope).pathname;
+  return path.startsWith(scope) && !path.slice(scope.length).includes('/');
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  // Cross-origin requests (the sync API) and writes go straight to the network.
+  // Cross-origin requests (Supabase: auth, the Inbox, transcribe) and writes always go to the network.
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
 
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then((hit) => {
       if (hit) return hit;
-      if (req.mode === 'navigate') {
+      if (req.mode === 'navigate' && isAppPage(req.url)) {
         return caches.match('./').then((shell) => shell || fetch(req));
       }
       return fetch(req);
