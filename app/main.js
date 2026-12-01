@@ -86,6 +86,28 @@ try {
   // storage blocked
 }
 
+// ---------- Mic: each kept Recording becomes a Capture, and goes in the queue ----------
+// Set up before anything waits on sign-in: the mic must work whatever state Supabase's auth is in.
+
+const micBtn = $('mic');
+const fabBtn = $('fab');
+
+mic = initCapture({
+  canAutoListen: () => !vocab.isOpen(),
+  onStatus(text, isListening) {
+    captureText = text;
+    listening = isListening;
+    renderStatus();
+  },
+  onCapture(capture) {
+    uploader.add(capture);
+    const { id, blob, mimeType, durationMs, device, stop } = capture;
+    window.dispatchEvent(
+      new CustomEvent('jot:capture', { detail: { id, size: blob.size, mimeType, durationMs, device, stop } }),
+    );
+  },
+});
+
 // ---------- Signed in or not ----------
 
 const accountBtn = $('account');
@@ -107,9 +129,10 @@ function render(session) {
 
 if (inbox) {
   initSignIn(inbox);
-  inbox.auth.onAuthStateChange((_event, session) => render(session));
-  const { data } = await inbox.auth.getSession();
-  render(data.session);
+  // INITIAL_SESSION arrives once the stored session has loaded, then every sign-in, refresh and sign-out. Nothing
+  // waits for it. render() calls Supabase, and supabase-js runs this callback while holding its auth lock, so render
+  // runs after the callback returns; calling it inside can deadlock.
+  inbox.auth.onAuthStateChange((_event, session) => setTimeout(() => render(session), 0));
 } else {
   initSignIn(null, { disabledReason: "Jot isn't connected to its Inbox yet." });
   render(null);
@@ -146,26 +169,7 @@ $('sign-out').addEventListener('click', async () => {
   toast(error ? "Couldn't sign out. Try again." : 'Signed out');
 });
 
-// ---------- Mic: each kept Recording becomes a Capture, and goes in the queue ----------
-
-const micBtn = $('mic');
-const fabBtn = $('fab');
-
-mic = initCapture({
-  canAutoListen: () => !vocab.isOpen(),
-  onStatus(text, isListening) {
-    captureText = text;
-    listening = isListening;
-    renderStatus();
-  },
-  onCapture(capture) {
-    uploader.add(capture);
-    const { id, blob, mimeType, durationMs, device, stop } = capture;
-    window.dispatchEvent(
-      new CustomEvent('jot:capture', { detail: { id, size: blob.size, mimeType, durationMs, device, stop } }),
-    );
-  },
-});
+window.__jotReady = true; // boot.js: the mic is wired up, so stop watching for a failed start
 
 if ('IntersectionObserver' in window) {
   new IntersectionObserver(([entry]) => {
