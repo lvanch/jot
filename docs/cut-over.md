@@ -28,9 +28,10 @@ After cut-over, Pages serves `app/` at `https://lvanch.github.io/jot/`. The old 
 5. **On the phone:**
    1. Open the old Jot from its shortcut. It shows "Jot has moved". If it still shows v1, close it and open it once more.
    2. Tap **Open the new Jot**. In Chrome's ⋮ menu, choose **Add to home screen** (or **Install**).
-   3. Sign in with the emailed code. Expect **"Imported N items from Jot v1"**.
-   4. Point the double-press-power shortcut at the new Jot, wherever you set it up for v1.
-   5. Only after the import message, remove the old Jot from the home screen.
+   3. **Close the Chrome tab** you installed from, then open the new Jot from its home-screen icon. While Jot was also open in a tab, the installed one's mic didn't respond. Jot now lets the mic go when hidden, and says when it's busy, but one copy at a time is simplest.
+   4. Sign in with the emailed code. Expect **"Imported N items from Jot v1"**.
+   5. Point the double-press-power shortcut at the new Jot, wherever you set it up for v1.
+   6. Only after the import message, remove the old Jot from the home screen.
 
 ## Acceptance (spec §10)
 
