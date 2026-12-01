@@ -35,7 +35,12 @@ export function initCapture({ onCapture, onStatus = setStatus, canAutoListen = (
   const showLevel = (db) => micBtn.style.setProperty('--level', String(Math.min(1, Math.max(0, (db + 60) / 40))));
 
   async function start(auto) {
-    if (session || opening) return;
+    if (session) return;
+    if (opening) {
+      // Never ignore a tap without a word: the mic is still being opened.
+      if (!auto) onStatus('Still opening the mic…', true);
+      return;
+    }
     if (!pickMimeType()) {
       micBtn.classList.add('is-unsupported');
       onStatus(micErrorMessage({ name: 'NotSupportedError' }, auto), false);
@@ -111,6 +116,9 @@ export function initCapture({ onCapture, onStatus = setStatus, canAutoListen = (
   window.addEventListener('pageshow', (e) => {
     if (e.persisted) onForeground();
   });
+  // Leaving for good, or being frozen in the background: stop and let the mic go (#14).
+  window.addEventListener('pagehide', () => session?.handle.stop('hidden'));
+  document.addEventListener('freeze', () => session?.handle.stop('hidden'));
 
   onStatus('Tap to speak', false);
   if (document.visibilityState === 'visible') onForeground();

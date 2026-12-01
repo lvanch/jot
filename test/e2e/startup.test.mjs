@@ -3,6 +3,8 @@
 // - The mic must not depend on sign-in. Jot used to wire it up only after supabase-js had loaded the session, which
 //   can wait on supabase-js's cross-tab auth lock (stolen after 5 s) when another copy of Jot holds it.
 // - A failure while starting must show on screen (boot.js), because a phone has no console.
+// - With a Chrome tab of Jot open as well, the installed Jot's mic didn't respond until the tab was closed. So Jot lets
+//   the mic go the moment it's hidden, and a mic that won't open gives up with a message instead of ignoring taps.
 
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -57,6 +59,65 @@ test('a failure while starting shows on screen instead of a dead mic', async () 
     await page.goto(app.url);
     await page.waitForFunction(() => document.getElementById('status').textContent.includes('Jot hit a problem starting: '));
     assert.match(await page.textContent('#status'), /boom/);
+  } finally {
+    await jot.browser.close();
+  }
+});
+
+test('a mic held elsewhere gives up with a message, and taps are never ignored', async () => {
+  const jot = await openJot('about:blank', { audioFile: SPEECH_WAV });
+  const { context, page } = jot;
+  try {
+    // Permission is granted, but the mic never opens: another copy of Jot is holding it.
+    await context.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = () => new Promise(() => {});
+    });
+    await page.goto(app.url);
+    const status = () => page.textContent('#status');
+
+    await page.click('#mic');
+    await page.waitForSelector('#mic[aria-pressed="true"]');
+    await page.click('#mic');
+    assert.equal(await status(), 'Still opening the mic…', 'a second tap gets an answer');
+
+    await page.waitForFunction(() => document.getElementById('status').textContent === 'The microphone is busy — tap to retry', null, {
+      timeout: 10_000,
+    });
+    assert.equal(await page.getAttribute('#mic', 'aria-pressed'), 'false');
+
+    await page.click('#mic');
+    await page.waitForSelector('#mic[aria-pressed="true"]'); // and a tap tries again
+    assert.deepEqual(jot.problems, []);
+  } finally {
+    await jot.browser.close();
+  }
+});
+
+test('going to the background lets the mic go at once', async () => {
+  const jot = await openJot('about:blank', { audioFile: SPEECH_WAV });
+  const { context, page } = jot;
+  try {
+    await context.addInitScript(() => {
+      const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      window.__streams = [];
+      navigator.mediaDevices.getUserMedia = async (c) => {
+        const s = await real(c);
+        window.__streams.push(s);
+        return s;
+      };
+    });
+    await page.goto(app.url);
+    await page.click('#mic');
+    await page.waitForFunction(() => window.__streams.length === 1);
+    await page.waitForFunction(() => document.getElementById('status').textContent.startsWith('Listening'));
+
+    // Hide the page and look straight away, before any event could fire: the mic must already be released.
+    const ended = await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      return window.__streams[0].getTracks().every((t) => t.readyState === 'ended');
+    });
+    assert.equal(ended, true);
   } finally {
     await jot.browser.close();
   }

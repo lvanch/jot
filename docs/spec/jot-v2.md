@@ -316,6 +316,10 @@ The modules that hold logic stay pure and get unit tests:
 - **No-meter fallback.** If the AudioContext can't run (autoplay rules), Jot records without metering. The status says "Listening… tap when you're done", it runs until a tap or the cap, and the Recording is kept.
 - **Halo.** While listening, the mic's halo grows with the voice (`--level`).
 
+**When the mic won't open** (#14). With permission already granted, if `getUserMedia` hasn't answered in 6 s (`MIC_TIMEOUT_MS` in `recorder.js`), Jot gives up and says "The microphone is busy — tap to retry". If the mic opens after all, Jot releases it straight away. While a permission prompt may be up, there's no limit. A tap while the mic is still opening gets "Still opening the mic…", never silence. Going to the background (`visibilitychange`, `pagehide`, `freeze`) releases the mic at once, not when the recorder's `onstop` gets round to it. That matters because the phone showed that a copy of Jot in a Chrome tab could otherwise keep the mic from the installed one.
+
+**Start-up.** `main.js` wires up the mic before anything waits on sign-in. Sign-in state comes from `onAuthStateChange`, rendered after the callback returns. `boot.js`, a classic script loaded first, shows any start-up error, or a start that hasn't finished in 10 s, on the status line.
+
 **Limits and interruptions** (`keepRecording()` in `silence.js`).
 - **Hard cap:** 60 s, after which Jot stops. The Recording is kept if speech was detected.
 - **A tap** stops the recording. It's kept if speech was detected or it ran for at least 1 s, because a deliberate tap is worth sending; an instant tap-tap is a cancel.

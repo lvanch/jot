@@ -4,12 +4,51 @@
 import { createDetector, DEFAULTS, rmsDb } from './silence.js';
 
 const TYPES = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'];
+/** With permission already granted, a mic that hasn't opened by now is held by something else (#14). */
+export const MIC_TIMEOUT_MS = 6000;
 const FRAME_MS = 50;
 const BITRATE = 32_000; // speech at 32 kbps: ~4 KB/s, so a minute fits well under the 1 MB limit
 
 export function pickMimeType() {
   if (typeof MediaRecorder === 'undefined') return null;
   return TYPES.find((t) => MediaRecorder.isTypeSupported(t)) ?? null;
+}
+
+async function micPermission() {
+  try {
+    return (await navigator.permissions.query({ name: 'microphone' })).state;
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * getUserMedia, but not forever. On the phone, a copy of Jot left in a Chrome tab could keep the mic, and the
+ * installed Jot's request then never answered (#14). While a permission prompt may be up, there's no limit:
+ * the person may still be deciding.
+ */
+async function openMic() {
+  const request = navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+  if ((await micPermission()) !== 'granted') return request;
+  let timer = 0;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error('The microphone did not open');
+      err.name = 'NotReadableError'; // "The microphone is busy"
+      reject(err);
+    }, MIC_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([request, timeout]);
+  } catch (err) {
+    // If the mic opens after all, let it go straight away.
+    request.then((late) => late.getTracks().forEach((t) => t.stop()), () => {});
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function unsupported() {
@@ -32,9 +71,7 @@ export async function startRecording({ onLevel } = {}) {
   const mimeType = pickMimeType();
   if (!mimeType || !navigator.mediaDevices?.getUserMedia) throw unsupported();
 
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-  });
+  const stream = await openMic();
   const releaseMic = () => stream.getTracks().forEach((t) => t.stop());
 
   let recorder;
@@ -97,6 +134,9 @@ export async function startRecording({ onLevel } = {}) {
     clearTimeout(timer);
     if (recorder.state !== 'inactive') recorder.stop(); // onstop → finish, after the last dataavailable
     else finish();
+    // Going to the background: let the mic go now, not when onstop gets round to it. A hidden tab can be frozen
+    // first, and then it holds the mic for every other copy of Jot (#14).
+    if (why === 'hidden') releaseMic();
   }
 
   recorder.onstop = finish;

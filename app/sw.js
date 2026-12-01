@@ -1,7 +1,7 @@
 'use strict';
 
 // Bump on every deploy so clients pick up the new shell.
-const CACHE = 'jot-v13';
+const CACHE = 'jot-v14';
 
 const SHELL = [
   './', // not 'index.html': some hosts redirect it to './'
